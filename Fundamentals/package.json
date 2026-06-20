@@ -1,0 +1,13 @@
+{
+  "name": "my-solana-script",
+  "type": "module",
+  "dependencies": {
+    "@solana-program/memo": "^0.11.0",
+    "@solana-program/system": "^0.12.0",
+    "@solana-program/token": "^0.13.0",
+    "@solana/kit": "^6.8.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.0"
+  }
+}

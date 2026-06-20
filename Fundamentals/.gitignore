@@ -1,0 +1,27 @@
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Environment and Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Solana & Anchor Build / State
+target/
+.anchor/
+test-ledger/
+**/*.rs.bk
+
+# System Files
+.DS_Store
+Thumbs.db
+
+# User Notes
+Notes.md
+notes.md
