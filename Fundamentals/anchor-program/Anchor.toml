@@ -1,4 +1,5 @@
 [toolchain]
+anchor_version = "0.31.1"
 
 [features]
 resolution = true
@@ -11,7 +12,7 @@ anchor_program = "Az5S8wj5HRYgvBJALff7GoeASeDSreF1xYHpQxLfp8VE"
 url = "https://api.apr.dev"
 
 [provider]
-cluster = "Devnet"
+cluster = "devnet"
 wallet = "~/.config/solana/id.json"
 
 [scripts]
