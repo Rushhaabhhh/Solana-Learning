@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = []
+exclude = [
+    "Fundamentals/anchor-program",
+    "Fundamentals/anchor-cpi",
+]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+authors = ["Rushhaabhhh"]
+repository = "https://github.com/Rushhaabhhh/Solana-Learning"

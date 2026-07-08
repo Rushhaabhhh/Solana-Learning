@@ -1,0 +1,23 @@
+# Rust / Cargo / Anchor build artifacts
+/target
+**/target/
+.anchor/
+test-ledger/
+
+# Node.js
+node_modules/
+**/node_modules/
+
+# Secrets & keypairs (NEVER commit wallet keys!)
+.env
+.env.*
+!.env.example
+id.json
+*-keypair.json
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
