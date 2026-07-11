@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = []
+members = [
+    "01-core-primitives",]
 exclude = [
     "Fundamentals/anchor-program",
     "Fundamentals/anchor-cpi",
