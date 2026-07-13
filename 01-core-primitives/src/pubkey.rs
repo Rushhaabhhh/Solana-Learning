@@ -1,5 +1,6 @@
 //! 32-byte Solana `Pubkey` and Lamport / SOL denomination utilities.
 
+use crate::base58;
 use std::fmt;
 
 pub const LAMPORTS_PER_SOL: u64 = 1_000_000_000;
@@ -18,11 +19,25 @@ impl Pubkey {
     pub fn to_bytes(self) -> [u8; 32] {
         self.0
     }
+
+    pub fn to_base58(self) -> String {
+        base58::encode(&self.0)
+    }
+
+    pub fn from_base58(encoded: &str) -> Result<Self, &'static str> {
+        let bytes = base58::decode(encoded)?;
+        if bytes.len() != 32 {
+            return Err("Base58 pubkey must decode to exactly 32 bytes");
+        }
+        let mut arr = [0u8; 32];
+        arr.copy_from_slice(&bytes);
+        Ok(Self(arr))
+    }
 }
 
 impl fmt::Display for Pubkey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:02x?}", self.0)
+        write!(f, "{}", self.to_base58())
     }
 }
 
@@ -50,6 +65,16 @@ pub fn lamports_to_sol(lamports: u64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn system_program_encodes_to_32_ones_in_base58() {
+        assert_eq!(
+            Pubkey::SYSTEM_PROGRAM_ID.to_base58(),
+            "11111111111111111111111111111111"
+        );
+        let round_trip = Pubkey::from_base58("11111111111111111111111111111111").unwrap();
+        assert_eq!(round_trip, Pubkey::SYSTEM_PROGRAM_ID);
+    }
 
     #[test]
     fn converts_sol_and_lamports_accurately() {
