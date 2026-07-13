@@ -16,6 +16,11 @@ impl Pubkey {
         Self(bytes)
     }
 
+    /// Stable test address derived from a fixture label.
+    pub fn from_seed_label(label: &str) -> Self {
+        Self(crate::sha256::sha256(label.as_bytes()))
+    }
+
     pub fn to_bytes(self) -> [u8; 32] {
         self.0
     }
