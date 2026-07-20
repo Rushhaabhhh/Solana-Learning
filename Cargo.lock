@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "accounts-runtime"
+version = "0.1.0"
+dependencies = [
+ "core-primitives",
+]
+
+[[package]]
 name = "core-primitives"
 version = "0.1.0"

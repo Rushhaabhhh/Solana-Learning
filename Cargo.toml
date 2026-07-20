@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "02-accounts-runtime",
     "01-core-primitives",]
 exclude = [
     "Fundamentals/anchor-program",
