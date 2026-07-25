@@ -35,6 +35,12 @@ impl<'a> ExecutionContext<'a> {
                 limit: self.compute_unit_limit,
             },
         )?;
+        if next > self.compute_unit_limit {
+            return Err(RuntimeError::ComputeBudgetExceeded {
+                used: next,
+                limit: self.compute_unit_limit,
+            });
+        }
         self.compute_units_used = next;
         Ok(())
     }
@@ -168,7 +174,9 @@ impl Bank {
                 slot: self.slot,
                 unix_timestamp: self.unix_timestamp,
                 compute_units_used: cu_used,
-                compute_unit_limit: tx.compute_unit_limit,
+                compute_unit_limit: tx
+                    .compute_unit_limit
+                    .min(crate::account::MAX_COMPUTE_UNIT_LIMIT),
                 logs,
             };
 
@@ -290,5 +298,37 @@ mod tests {
             2 * LAMPORTS_PER_SOL
         );
         assert!(bank.get_account(&bob).is_none());
+    }
+}
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    use crate::SystemInstruction;
+    use core_primitives::LAMPORTS_PER_SOL;
+
+    #[test]
+    fn insufficient_compute_budget_preserves_account_state() {
+        let mut bank = Bank::new();
+        let payer = Pubkey::from_seed_label("payer");
+        let payee = Pubkey::from_seed_label("payee");
+        bank.airdrop(payer, 2 * LAMPORTS_PER_SOL);
+        let tx = Transaction::new(
+            vec![SystemInstruction::transfer_ix(
+                payer,
+                payee,
+                LAMPORTS_PER_SOL,
+            )],
+            vec![payer],
+        )
+        .with_compute_limit(100);
+        assert!(matches!(
+            bank.execute_transaction(&tx),
+            Err(RuntimeError::ComputeBudgetExceeded { .. })
+        ));
+        assert_eq!(
+            bank.get_account(&payer).unwrap().lamports,
+            2 * LAMPORTS_PER_SOL
+        );
+        assert!(bank.get_account(&payee).is_none());
     }
 }
