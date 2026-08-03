@@ -9,7 +9,7 @@
 //!      PDA ownership via `invoke_signed` with `signer_seeds` under `caller_program_id`.
 //! 3. Base CPI overhead costs `1_000` Compute Units per invocation.
 
-use crate::pda::PdaError;
+use crate::pda::{create_program_address, PdaError};
 use accounts_runtime::{Account, AccountMeta, Bank, Instruction, RuntimeError};
 use core_primitives::Pubkey;
 use std::collections::{HashMap, HashSet};
@@ -40,7 +40,7 @@ pub type CpiProgramEntrypoint =
 pub struct CpiContext<'a> {
     accounts: &'a mut HashMap<Pubkey, Account>,
     programs: &'a HashMap<Pubkey, CpiProgramEntrypoint>,
-    _caller_program_id: Pubkey,
+    caller_program_id: Pubkey,
     depth: usize,
     compute_units_used: u64,
     compute_unit_limit: u64,
@@ -82,7 +82,19 @@ impl<'a> CpiContext<'a> {
             .ok_or(CpiError::Runtime(RuntimeError::AccountNotFound(*key)))
     }
 
+    /// Standard CPI (`invoke`): inherits caller's signer and writable privileges only.
     pub fn invoke(&mut self, instruction: &Instruction) -> Result<(), CpiError> {
+        self.invoke_signed(instruction, &[])
+    }
+
+    /// PDA-signed CPI (`invoke_signed`): derives each PDA from `signer_seeds` using
+    /// `self.caller_program_id` and grants those PDAs temporary `is_signer = true`
+    /// privileges inside the callee instruction.
+    pub fn invoke_signed(
+        &mut self,
+        instruction: &Instruction,
+        signer_seeds: &[&[&[u8]]],
+    ) -> Result<(), CpiError> {
         let next_depth = self.depth + 1;
         if next_depth > MAX_CPI_DEPTH {
             return Err(CpiError::MaxDepthExceeded {
@@ -91,6 +103,14 @@ impl<'a> CpiContext<'a> {
             });
         }
         self.consume_cu(CPI_BASE_CU)?;
+
+        // Derive every PDA authorized by the current calling program
+        let mut derived_pda_signers: HashSet<Pubkey> = HashSet::new();
+        for seeds in signer_seeds {
+            let pda = create_program_address(seeds, &self.caller_program_id)
+                .map_err(CpiError::InvalidPdaSigner)?;
+            derived_pda_signers.insert(pda);
+        }
 
         // Validate privilege inheritance & build callee privilege sets
         let mut callee_signers = HashSet::new();
@@ -103,7 +123,8 @@ impl<'a> CpiContext<'a> {
                 callee_writables.insert(meta.pubkey);
             }
             if meta.is_signer {
-                let authorized = self.caller_signers.contains(&meta.pubkey);
+                let authorized = self.caller_signers.contains(&meta.pubkey)
+                    || derived_pda_signers.contains(&meta.pubkey);
                 if !authorized {
                     return Err(CpiError::PrivilegeEscalationSigner(meta.pubkey));
                 }
@@ -124,7 +145,7 @@ impl<'a> CpiContext<'a> {
         let mut child_ctx = CpiContext {
             accounts: self.accounts,
             programs: self.programs,
-            _caller_program_id: instruction.program_id,
+            caller_program_id: instruction.program_id,
             depth: next_depth,
             compute_units_used: self.compute_units_used,
             compute_unit_limit: self.compute_unit_limit,
@@ -199,7 +220,7 @@ impl CpiRuntime {
         let mut ctx = CpiContext {
             accounts: &mut self.bank.accounts,
             programs: &self.programs,
-            _caller_program_id: instruction.program_id,
+            caller_program_id: instruction.program_id,
             depth: 0,
             compute_units_used: 0,
             compute_unit_limit: cu_limit,
