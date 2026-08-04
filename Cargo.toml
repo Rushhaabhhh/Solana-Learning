@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "04-spl-token-2022",
     "03-pda-cpi-engine",
     "02-accounts-runtime",
     "01-core-primitives",]
