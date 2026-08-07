@@ -152,6 +152,41 @@ impl TokenLedger {
         Ok(())
     }
 
+    pub fn approve(
+        &mut self,
+        source_account: Pubkey,
+        owner: Pubkey,
+        delegate: Pubkey,
+        amount: u64,
+    ) -> Result<(), TokenError> {
+        let acc = self
+            .token_accounts
+            .get_mut(&source_account)
+            .ok_or(TokenError::AccountNotFound(source_account))?;
+        if acc.owner != owner {
+            return Err(TokenError::UnauthorizedAuthority);
+        }
+        if acc.state == AccountState::Frozen {
+            return Err(TokenError::AccountFrozen(source_account));
+        }
+        acc.delegate = Some(delegate);
+        acc.delegated_amount = amount;
+        Ok(())
+    }
+
+    pub fn revoke(&mut self, source_account: Pubkey, owner: Pubkey) -> Result<(), TokenError> {
+        let acc = self
+            .token_accounts
+            .get_mut(&source_account)
+            .ok_or(TokenError::AccountNotFound(source_account))?;
+        if acc.owner != owner {
+            return Err(TokenError::UnauthorizedAuthority);
+        }
+        acc.delegate = None;
+        acc.delegated_amount = 0;
+        Ok(())
+    }
+
     pub fn transfer_checked(
         &mut self,
         source_key: Pubkey,
@@ -207,7 +242,7 @@ impl TokenLedger {
         // Authority check: owner OR permanent_delegate OR approved delegate
         let is_owner = source.owner == authority;
         let is_permanent_delegate = false;
-        let is_delegate = false;
+        let is_delegate = source.delegate == Some(authority);
         if !is_owner && !is_permanent_delegate && !is_delegate {
             return Err(TokenError::UnauthorizedAuthority);
         }
