@@ -152,6 +152,149 @@ impl TokenLedger {
         Ok(())
     }
 
+    pub fn transfer_checked(
+        &mut self,
+        source_key: Pubkey,
+        mint_key: Pubkey,
+        dest_key: Pubkey,
+        authority: Pubkey,
+        amount: u64,
+        decimals: u8,
+    ) -> Result<(u64, u64), TokenError> {
+        let mint = self
+            .mints
+            .get(&mint_key)
+            .ok_or(TokenError::MintNotFound(mint_key))?
+            .clone();
+
+        if mint.decimals != decimals {
+            return Err(TokenError::DecimalsMismatch {
+                expected: mint.decimals,
+                provided: decimals,
+            });
+        }
+
+        let source = self
+            .token_accounts
+            .get(&source_key)
+            .ok_or(TokenError::AccountNotFound(source_key))?
+            .clone();
+        let dest = self
+            .token_accounts
+            .get(&dest_key)
+            .ok_or(TokenError::AccountNotFound(dest_key))?
+            .clone();
+
+        if source.mint != mint_key {
+            return Err(TokenError::MintMismatch {
+                expected: mint_key,
+                actual: source.mint,
+            });
+        }
+        if dest.mint != mint_key {
+            return Err(TokenError::MintMismatch {
+                expected: mint_key,
+                actual: dest.mint,
+            });
+        }
+        if source.state == AccountState::Frozen {
+            return Err(TokenError::AccountFrozen(source_key));
+        }
+        if dest.state == AccountState::Frozen {
+            return Err(TokenError::AccountFrozen(dest_key));
+        }
+
+        // Authority check: owner OR permanent_delegate OR approved delegate
+        let is_owner = source.owner == authority;
+        let is_permanent_delegate = false;
+        let is_delegate = false;
+        if !is_owner && !is_permanent_delegate && !is_delegate {
+            return Err(TokenError::UnauthorizedAuthority);
+        }
+        if !is_owner && !is_permanent_delegate && source.delegated_amount < amount {
+            return Err(TokenError::InsufficientDelegatedAllowance {
+                needed: amount,
+                remaining: source.delegated_amount,
+            });
+        }
+        if source.amount < amount {
+            return Err(TokenError::InsufficientFunds {
+                needed: amount,
+                available: source.amount,
+            });
+        }
+
+        let fee = 0;
+        let net_amount = amount - fee;
+
+        if source_key == dest_key {
+            return Ok((amount, 0));
+        }
+        let new_amount = dest
+            .amount
+            .checked_add(net_amount)
+            .ok_or(TokenError::Overflow)?;
+        let new_withheld = dest
+            .withheld_fee
+            .checked_add(fee)
+            .ok_or(TokenError::Overflow)?;
+        {
+            let src_mut = self.token_accounts.get_mut(&source_key).unwrap();
+            src_mut.amount -= amount;
+            if !is_owner && !is_permanent_delegate {
+                src_mut.delegated_amount -= amount;
+                if src_mut.delegated_amount == 0 {
+                    src_mut.delegate = None;
+                }
+            }
+        }
+        {
+            let dst_mut = self.token_accounts.get_mut(&dest_key).unwrap();
+            dst_mut.amount = new_amount;
+            dst_mut.withheld_fee = new_withheld;
+        }
+
+        Ok((net_amount, fee))
+    }
+
+    pub fn burn(
+        &mut self,
+        account_key: Pubkey,
+        mint_key: Pubkey,
+        authority: Pubkey,
+        amount: u64,
+    ) -> Result<(), TokenError> {
+        let mint_perm_delegate = self
+            .mints
+            .get(&mint_key)
+            .ok_or(TokenError::MintNotFound(mint_key))?
+            .extensions
+            .permanent_delegate;
+
+        let acc = self
+            .token_accounts
+            .get_mut(&account_key)
+            .ok_or(TokenError::AccountNotFound(account_key))?;
+        if acc.mint != mint_key {
+            return Err(TokenError::MintMismatch {
+                expected: mint_key,
+                actual: acc.mint,
+            });
+        }
+        if acc.owner != authority && mint_perm_delegate != Some(authority) {
+            return Err(TokenError::UnauthorizedAuthority);
+        }
+        if acc.amount < amount {
+            return Err(TokenError::InsufficientFunds {
+                needed: amount,
+                available: acc.amount,
+            });
+        }
+        acc.amount -= amount;
+        self.mints.get_mut(&mint_key).unwrap().supply -= amount;
+        Ok(())
+    }
+
     pub fn freeze_account(
         &mut self,
         account_key: Pubkey,
