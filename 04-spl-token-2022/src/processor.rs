@@ -208,6 +208,9 @@ impl TokenLedger {
                 provided: decimals,
             });
         }
+        if mint.extensions.non_transferable {
+            return Err(TokenError::NonTransferableMint(mint_key));
+        }
 
         let source = self
             .token_accounts
@@ -241,7 +244,7 @@ impl TokenLedger {
 
         // Authority check: owner OR permanent_delegate OR approved delegate
         let is_owner = source.owner == authority;
-        let is_permanent_delegate = false;
+        let is_permanent_delegate = mint.extensions.permanent_delegate == Some(authority);
         let is_delegate = source.delegate == Some(authority);
         if !is_owner && !is_permanent_delegate && !is_delegate {
             return Err(TokenError::UnauthorizedAuthority);
