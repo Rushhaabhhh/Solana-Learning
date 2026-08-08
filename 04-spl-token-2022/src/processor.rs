@@ -259,7 +259,12 @@ impl TokenLedger {
             });
         }
 
-        let fee = 0;
+        let fee = mint
+            .extensions
+            .transfer_fee
+            .as_ref()
+            .map(|cfg| cfg.calculate_fee(amount))
+            .unwrap_or(0);
         let net_amount = amount - fee;
 
         if source_key == dest_key {
@@ -290,6 +295,80 @@ impl TokenLedger {
         }
 
         Ok((net_amount, fee))
+    }
+
+    pub fn harvest_withheld_tokens_to_mint(
+        &mut self,
+        mint_key: Pubkey,
+        sources: &[Pubkey],
+    ) -> Result<u64, TokenError> {
+        if !self.mints.contains_key(&mint_key) {
+            return Err(TokenError::MintNotFound(mint_key));
+        }
+        let mut harvested = 0u64;
+        let unique_sources: std::collections::HashSet<_> = sources.iter().copied().collect();
+        for key in &unique_sources {
+            let acc = self
+                .token_accounts
+                .get(key)
+                .ok_or(TokenError::AccountNotFound(*key))?;
+            if acc.mint != mint_key {
+                return Err(TokenError::MintMismatch {
+                    expected: mint_key,
+                    actual: acc.mint,
+                });
+            }
+            harvested = harvested
+                .checked_add(acc.withheld_fee)
+                .ok_or(TokenError::Overflow)?;
+        }
+        let new_withheld = self.mints[&mint_key]
+            .withheld_amount
+            .checked_add(harvested)
+            .ok_or(TokenError::Overflow)?;
+        for key in unique_sources {
+            self.token_accounts.get_mut(&key).unwrap().withheld_fee = 0;
+        }
+        self.mints.get_mut(&mint_key).unwrap().withheld_amount = new_withheld;
+        Ok(harvested)
+    }
+
+    pub fn withdraw_withheld_tokens_from_mint(
+        &mut self,
+        mint_key: Pubkey,
+        dest_account: Pubkey,
+        authority: Pubkey,
+    ) -> Result<u64, TokenError> {
+        let mint = self
+            .mints
+            .get_mut(&mint_key)
+            .ok_or(TokenError::MintNotFound(mint_key))?;
+        let fee_auth = mint
+            .extensions
+            .transfer_fee
+            .as_ref()
+            .and_then(|c| c.withdraw_withheld_authority);
+        if fee_auth != Some(authority) {
+            return Err(TokenError::UnauthorizedAuthority);
+        }
+        let amount = mint.withheld_amount;
+
+        let dest = self
+            .token_accounts
+            .get_mut(&dest_account)
+            .ok_or(TokenError::AccountNotFound(dest_account))?;
+        if dest.mint != mint_key {
+            return Err(TokenError::MintMismatch {
+                expected: mint_key,
+                actual: dest.mint,
+            });
+        }
+        dest.amount = dest
+            .amount
+            .checked_add(amount)
+            .ok_or(TokenError::Overflow)?;
+        mint.withheld_amount = 0;
+        Ok(amount)
     }
 
     pub fn burn(
