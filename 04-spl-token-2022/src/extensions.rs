@@ -107,3 +107,32 @@ impl BorshDeserialize for InterestBearingConfig {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transfer_fee_uses_ceiling_rounding_and_respects_maximum_cap() {
+        // 1% fee (100 bps), max cap 5_000
+        let cfg = TransferFeeConfig::new(100, 5_000, None).unwrap();
+        // Dust transfer of 1 unit still pays 1 unit fee (ceiling prevents fee evasion)
+        assert_eq!(cfg.calculate_fee(1), 1);
+        assert_eq!(cfg.calculate_fee(100), 1);
+        assert_eq!(cfg.calculate_fee(101), 2);
+        // Large transfer caps at 5_000
+        assert_eq!(cfg.calculate_fee(10_000_000), 5_000);
+    }
+
+    #[test]
+    fn interest_bearing_compounds_continuously() {
+        let cfg = InterestBearingConfig {
+            rate_bps: 500, // 5.00% continuous rate
+            initialization_timestamp: 1_700_000_000,
+        };
+        let one_year_later = 1_700_000_000 + SECONDS_PER_YEAR as i64;
+        let ui = cfg.amount_to_ui_amount(1_000_000_000, 6, one_year_later); // 1,000.0 tokens
+        let expected = 1_000.0 * 0.05f64.exp(); // ~1051.271096
+        assert!((ui - expected).abs() < 1e-4);
+    }
+}
