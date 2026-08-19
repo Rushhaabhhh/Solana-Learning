@@ -1,0 +1,12 @@
+[package]
+name = "anchor-patterns"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+core-primitives = { path = "../01-core-primitives" }
+accounts-runtime = { path = "../02-accounts-runtime" }
+pda-cpi-engine = { path = "../03-pda-cpi-engine" }
