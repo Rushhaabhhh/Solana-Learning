@@ -15,6 +15,9 @@ pub enum AnchorError {
     AccountNotFound(Pubkey),
     AccountOwnedByWrongProgram { expected: Pubkey, actual: Pubkey },
     AccountDataTooSmall,
+    InvalidReallocation,
+    AccountAlreadyExists(Pubkey),
+    ArithmeticOverflow,
     AccountClosed,
     AccountDiscriminatorMismatch { expected: [u8; 8], actual: [u8; 8] },
     ConstraintHasOne { field: &'static str },
@@ -106,4 +109,102 @@ impl BorshDeserialize for UserVault {
             memo: String::deserialize_from(input)?,
         })
     }
+}
+
+pub fn initialize_anchor_account<T: AnchorAccount>(
+    store: &mut AccountStore,
+    program: Pubkey,
+    key: Pubkey,
+    payer: Pubkey,
+    value: &T,
+) -> Result<(), AnchorError> {
+    if store.contains_key(&key) {
+        return Err(AnchorError::AccountAlreadyExists(key));
+    }
+    let mut account = Account::new(0, 0, program);
+    save_anchor_account(value, &mut account);
+    let required = core_primitives::rent::minimum_balance_for_rent_exemption(account.data.len());
+    let payer_account = store
+        .get_mut(&payer)
+        .ok_or(AnchorError::AccountNotFound(payer))?;
+    payer_account.lamports = payer_account.lamports.checked_sub(required).ok_or(
+        AnchorError::InsufficientPayerFunds {
+            needed: required,
+            available: payer_account.lamports,
+        },
+    )?;
+    account.lamports = required;
+    store.insert(key, account);
+    Ok(())
+}
+
+pub fn realloc_account(
+    store: &mut AccountStore,
+    program_id: &Pubkey,
+    target_key: &Pubkey,
+    payer_key: &Pubkey,
+    new_len: usize,
+    _zero_init: bool,
+) -> Result<i64, AnchorError> {
+    use core_primitives::rent::minimum_balance_for_rent_exemption;
+    if target_key == payer_key || new_len > 10 * 1024 * 1024 {
+        return Err(AnchorError::InvalidReallocation);
+    }
+    let target = store
+        .get(target_key)
+        .ok_or(AnchorError::AccountNotFound(*target_key))?;
+    if target.owner != *program_id {
+        return Err(AnchorError::AccountOwnedByWrongProgram {
+            expected: *program_id,
+            actual: target.owner,
+        });
+    }
+    let payer = store
+        .get(payer_key)
+        .ok_or(AnchorError::AccountNotFound(*payer_key))?;
+    let min_new = minimum_balance_for_rent_exemption(new_len);
+    let min_old = minimum_balance_for_rent_exemption(target.data.len());
+    let (target_lamports, payer_lamports, delta) = if min_new > target.lamports {
+        let needed = min_new - target.lamports;
+        let remaining =
+            payer
+                .lamports
+                .checked_sub(needed)
+                .ok_or(AnchorError::InsufficientPayerFunds {
+                    needed,
+                    available: payer.lamports,
+                })?;
+        (
+            min_new,
+            remaining,
+            i64::try_from(needed).map_err(|_| AnchorError::ArithmeticOverflow)?,
+        )
+    } else {
+        let refund = min_old
+            .saturating_sub(min_new)
+            .min(target.lamports - min_new);
+        let total = payer
+            .lamports
+            .checked_add(refund)
+            .ok_or(AnchorError::ArithmeticOverflow)?;
+        (
+            target.lamports - refund,
+            total,
+            -i64::try_from(refund).map_err(|_| AnchorError::ArithmeticOverflow)?,
+        )
+    };
+    let target = store.get_mut(target_key).expect("validated account");
+    target.data.resize(new_len, 0);
+    target.lamports = target_lamports;
+    store.get_mut(payer_key).expect("validated payer").lamports = payer_lamports;
+    Ok(delta)
+}
+
+pub fn close_anchor_account(
+    store: &mut AccountStore,
+    program: Pubkey,
+    key: Pubkey,
+    beneficiary: Pubkey,
+) -> Result<u64, accounts_runtime::RuntimeError> {
+    pda_cpi_engine::close_account_safely(store, program, key, beneficiary)
 }
