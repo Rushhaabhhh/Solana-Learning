@@ -208,3 +208,75 @@ pub fn close_anchor_account(
 ) -> Result<u64, accounts_runtime::RuntimeError> {
     pda_cpi_engine::close_account_safely(store, program, key, beneficiary)
 }
+
+/// Models Anchor's `#[account(has_one = <field>)]` constraint.
+pub fn validate_has_one(
+    stored_key: &Pubkey,
+    provided_key: &Pubkey,
+    field: &'static str,
+) -> Result<(), AnchorError> {
+    if stored_key != provided_key {
+        return Err(AnchorError::ConstraintHasOne { field });
+    }
+    Ok(())
+}
+
+/// Models Anchor's `#[account(seeds = [...], bump = ...)]` canonical PDA check.
+pub fn validate_pda_constraint(
+    account_key: &Pubkey,
+    seeds: &[&[u8]],
+    bump: u8,
+    program_id: &Pubkey,
+) -> Result<(), AnchorError> {
+    pda_cpi_engine::verify_canonical_pda(account_key, seeds, bump, program_id)
+        .map_err(|e| AnchorError::ConstraintSeeds(format!("{e:?}")))
+}
+
+impl AnchorError {
+    /// Stable fixture codes for this example's account boundary.
+    pub const fn code(&self) -> u32 {
+        match self {
+            Self::AccountNotFound(_) => 6000,
+            Self::AccountOwnedByWrongProgram { .. } => 6001,
+            Self::AccountDataTooSmall => 6002,
+            Self::AccountClosed => 6003,
+            Self::AccountDiscriminatorMismatch { .. } => 6004,
+            Self::ConstraintHasOne { .. } => 6005,
+            Self::ConstraintSeeds(_) => 6006,
+            Self::InsufficientPayerFunds { .. } => 6007,
+            Self::Deserialization(_) => 6008,
+            Self::AccountAlreadyExists(_) => 6009,
+            Self::InvalidReallocation => 6010,
+            Self::ArithmeticOverflow => 6011,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn initialized_vault_loads_and_checks_keys() {
+        let program = Pubkey::from_seed_label("anchor model");
+        let user = Pubkey::from_seed_label("user");
+        let (key, bump) =
+            pda_cpi_engine::find_program_address(&[b"vault", &user.0], &program).unwrap();
+        let mut store = AccountStore::new();
+        store.insert(user, Account::new(10_000_000, 0, Pubkey::SYSTEM_PROGRAM_ID));
+        let vault = UserVault {
+            authority: user,
+            balance: 7,
+            bump,
+            memo: "demo".into(),
+        };
+        initialize_anchor_account(&mut store, program, key, user, &vault).unwrap();
+        let restored = load_anchor_account::<UserVault>(&store[&key], &program).unwrap();
+        assert_eq!(restored, vault);
+        validate_has_one(&restored.authority, &user, "authority").unwrap();
+        validate_pda_constraint(&key, &[b"vault", &user.0], bump, &program).unwrap();
+        assert_eq!(
+            AnchorError::ConstraintHasOne { field: "authority" }.code(),
+            6005
+        );
+    }
+}
