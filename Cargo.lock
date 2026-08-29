@@ -177,6 +177,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "defi-protocols"
+version = "0.1.0"
+dependencies = [
+ "accounts-runtime",
+ "core-primitives",
+ "pda-cpi-engine",
+ "spl-token-2022",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
