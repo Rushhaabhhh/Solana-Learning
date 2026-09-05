@@ -7,3 +7,5 @@ pub mod amm;
 pub use amm::{AmmPool, MINIMUM_LIQUIDITY};
 pub mod staking;
 pub use staking::StakingPool;
+pub mod lending;
+pub use lending::{LendingPool, UserPosition};
