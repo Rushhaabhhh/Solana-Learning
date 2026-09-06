@@ -9,3 +9,5 @@ pub mod staking;
 pub use staking::StakingPool;
 pub mod lending;
 pub use lending::{LendingPool, UserPosition};
+pub mod oracle;
+pub use oracle::{OracleGuardrails, PriceFeed};
