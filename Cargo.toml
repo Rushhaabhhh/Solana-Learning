@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "07-security-auditing",
     "06-defi-protocols",
     "05-anchor-patterns",
     "04-spl-token-2022",
