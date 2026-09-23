@@ -1,0 +1,39 @@
+name: Solana Masterclass CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rust-workspace:
+    name: Rust Tracks (01–07)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+      - name: Run Clippy (deny warnings)
+        run: cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+      - name: Run all Rust tests
+        run: cargo test --locked --offline --workspace
+
+  client-sdk-js:
+    name: Client SDK JS (Track 08)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Run Node.js SDK tests
+        run: node --test 08-client-sdk-js/tests/*.test.mjs
