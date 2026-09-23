@@ -122,3 +122,10 @@ Since PDAs lack private keys, they utilize a unique runtime mechanism to authori
 - **The `invoke_signed` Mechanism:** When Program A calls Program B and needs to prove authority over its PDA, it uses the `invoke_signed` system call instead of a standard CPI.
 - **Seed Verification Engine:** Instead of providing a cryptographic signature, Program A provides the Sealevel runtime with the exact array of `seeds` and the `bump` used to create the PDA.
 - **Runtime Grant:** The runtime recalculates the address using those seeds and Program A's ID. If the resulting hash perfectly matches the PDA passed into the instruction, the runtime legally grants `signer` privileges to that account for the duration of the inner instruction, satisfying Program B's security checks.
+
+## Reviewing account constraints
+
+When revisiting the Devnet examples, use the
+[program audit checklist](../docs/security/01-audit-checklist.md) to identify the
+required signer, owner, and account layout for each instruction. Run the Track 07
+fixtures locally to practice checking these invariants.
