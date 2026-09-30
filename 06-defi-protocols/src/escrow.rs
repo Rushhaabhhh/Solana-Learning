@@ -22,14 +22,31 @@ pub struct EscrowOffer {
 pub struct EscrowEngine {
     pub program_id: Pubkey,
     pub offers: HashMap<Pubkey, EscrowOffer>,
+    vault_rent: u64,
+    rent_balances: HashMap<Pubkey, u64>,
 }
 
 impl EscrowEngine {
     pub fn new(program_id: Pubkey) -> Self {
+        Self::with_vault_rent(program_id, 0, HashMap::new())
+    }
+
+    /// Enables a simulated lamport reserve for each escrow vault.
+    pub fn with_vault_rent(
+        program_id: Pubkey,
+        vault_rent: u64,
+        rent_balances: HashMap<Pubkey, u64>,
+    ) -> Self {
         Self {
             program_id,
             offers: HashMap::new(),
+            vault_rent,
+            rent_balances,
         }
+    }
+
+    pub fn rent_balance(&self, payer: &Pubkey) -> u64 {
+        self.rent_balances.get(payer).copied().unwrap_or_default()
     }
 
     /// Maker locks `deposit_a` of `mint_a` inside a PDA-owned vault in exchange for `receive_b` of `mint_b`.
@@ -48,6 +65,10 @@ impl EscrowEngine {
         if deposit_a == 0 || receive_b == 0 {
             return Err(DefiError::ZeroAmount);
         }
+        let remaining_rent = self
+            .rent_balance(&maker)
+            .checked_sub(self.vault_rent)
+            .ok_or(DefiError::InsufficientLiquidity)?;
         let seed_bytes = seed_id.to_le_bytes();
         let (escrow_pda, bump) =
             find_program_address(&[b"escrow", &maker.0, &seed_bytes], &self.program_id)
@@ -78,6 +99,9 @@ impl EscrowEngine {
         ledger.transfer_checked(maker_ata_a, mint_a, vault_account, maker, deposit_a, dec_a)?;
 
         *original = staged;
+        if self.vault_rent != 0 {
+            self.rent_balances.insert(maker, remaining_rent);
+        }
         self.offers.insert(
             escrow_pda,
             EscrowOffer {
@@ -152,9 +176,7 @@ impl EscrowEngine {
         )?;
 
         // 3. Close escrow state
-        ledger.token_accounts.remove(&offer.vault_token_account);
-        *original = staged;
-        self.offers.remove(&escrow_pda);
+        self.finish_offer(staged, original, escrow_pda, &offer)?;
         Ok(())
     }
 
@@ -171,7 +193,12 @@ impl EscrowEngine {
             .get(&escrow_pda)
             .ok_or(DefiError::NotFound)?
             .clone();
-        if offer.maker != caller {
+        if offer.maker != caller
+            || original
+                .token_accounts
+                .get(&maker_ata_a)
+                .is_none_or(|account| account.owner != offer.maker)
+        {
             return Err(DefiError::Unauthorized);
         }
 
@@ -190,8 +217,29 @@ impl EscrowEngine {
             offer.deposit_a,
             dec_a,
         )?;
-        ledger.token_accounts.remove(&offer.vault_token_account);
+        self.finish_offer(staged, original, escrow_pda, &offer)?;
+        Ok(())
+    }
+
+    fn finish_offer(
+        &mut self,
+        mut staged: TokenLedger,
+        original: &mut TokenLedger,
+        escrow_pda: Pubkey,
+        offer: &EscrowOffer,
+    ) -> Result<(), DefiError> {
+        if staged.balance_of(&offer.vault_token_account) != 0 {
+            return Err(DefiError::Unauthorized);
+        }
+        let refund_balance = self
+            .rent_balance(&offer.maker)
+            .checked_add(self.vault_rent)
+            .ok_or(DefiError::Overflow)?;
+        staged.token_accounts.remove(&offer.vault_token_account);
         *original = staged;
+        if self.vault_rent != 0 {
+            self.rent_balances.insert(offer.maker, refund_balance);
+        }
         self.offers.remove(&escrow_pda);
         Ok(())
     }
@@ -226,11 +274,16 @@ mod tests {
         ledger.mint_to(mint_a, maker_a, admin, 1_000).unwrap();
         ledger.mint_to(mint_b, taker_b, admin, 50_000).unwrap();
 
-        let mut engine = EscrowEngine::new(Pubkey::from_seed_label("escrow_prog"));
+        let mut engine = EscrowEngine::with_vault_rent(
+            Pubkey::from_seed_label("escrow_prog"),
+            100,
+            HashMap::from([(maker, 100)]),
+        );
         let pda1 = engine
             .make(&mut ledger, 1, maker, maker_a, mint_a, mint_b, 400, 20_000)
             .unwrap();
         assert_eq!(ledger.balance_of(&maker_a), 600);
+        assert_eq!(engine.rent_balance(&maker), 0);
 
         // Unauthorized cancel rejected
         assert_eq!(
@@ -246,13 +299,16 @@ mod tests {
         assert_eq!(ledger.balance_of(&maker_b), 20_000);
         assert_eq!(ledger.balance_of(&taker_b), 30_000);
         assert!(!engine.offers.contains_key(&pda1));
+        assert_eq!(engine.rent_balance(&maker), 100);
 
         // Second offer cancelled cleanly by Maker
         let pda2 = engine
             .make(&mut ledger, 2, maker, maker_a, mint_a, mint_b, 600, 30_000)
             .unwrap();
         assert_eq!(ledger.balance_of(&maker_a), 0);
+        assert_eq!(engine.rent_balance(&maker), 0);
         engine.cancel(&mut ledger, pda2, maker, maker_a).unwrap();
+        assert_eq!(engine.rent_balance(&maker), 100);
         assert_eq!(ledger.balance_of(&maker_a), 600);
     }
 }

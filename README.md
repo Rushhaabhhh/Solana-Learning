@@ -28,11 +28,13 @@ flowchart LR
 ## Verification
 
 ```bash
-# Run the Rust workspace as its tracks are added
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
+# Fetch locked dependencies once, then verify locally.
+cargo fetch --locked
+cargo fmt --all -- --check
+cargo clippy --locked --offline --workspace --all-targets -- -D warnings
+cargo test --locked --offline --workspace
 
-# Once Track 08 is present, run the Node.js client tests
+# Run the zero-dependency Node.js client tests.
 node --test 08-client-sdk-js/tests/*.test.mjs
 ```
 
